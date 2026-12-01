@@ -25,6 +25,12 @@ cp=4180;
 T_amb=25;
 mdot=rho*Q_m3s;
 
+%% GEOMETRÍA DEL MOTOR
+
+D_ext_motor = 95.9 * 10^-3; %mm
+D_int_estator = 50 * 10^-3; %mm(Es una estimación)
+L_motor = 110 * 10^-3; %mm
+
 %% GEOMETRÍA DEL SERPENTÍN
 
 Di=48.95e-3;
@@ -39,34 +45,38 @@ m_w_serp=0.151;
 
 %% RADIADOR
 
-A_rad=0.03776;
+A_rad=0.71561527033;
 h_rad=1383;
-V_rad=0.000287;
+V_rad=0.000176;
 m_w_rad=rho*V_rad;
 
 %% MOTORES
 
-m_motor=3.65;
+m_motor=3.55;
 cp_motor=500;
 C_th_motor=m_motor*cp_motor;
+k_chapa_motor = 25; %W/(m·K)
+R_motor = (log(D_ext_motor/D_int_estator))/(2*pi*k_chapa_motor*L_motor);
 
 %% SERPENTÍN
 
-m_serp_metal=0.50;          % [kg] 
-cp_serp_metal=500;          % [J/kg/K] 
+m_serp_metal=0.633;          % [kg] 
+cp_serp_metal=900;          % [J/kg/K] 
 C_th_serp=m_serp_metal*cp_serp_metal;
+R_serp = (4.869 * 10^-4) * (Q_LPM/60)^(-0.5613); %[1/W]
 
 %% PASTA TÉRMICA motor-serpentín
 
-k_paste=2;                  % [W/m/K]
+k_paste=0.25;                  % [W/m/K]
 e_paste=135e-6;             % [m]
-h_paste=k_paste/e_paste;    % [W/m^2/K] 
+D_paste = D_ext_motor + e_paste;
+R_paste = (log(D_paste/D_ext_motor))/(2*pi*k_paste*L_motor);
 
-fprintf('h_pasta=k/e=%.2f/%.0fum=%.1f W/m2K\n',k_paste,e_paste*1e6,h_paste);
+fprintf('k/e=%.2f/%.0fum\n', k_paste, e_paste*1e6);
 
 %% CONVECCIÓN serpentín-agua 
 
-h_sw=1575;                  % [W/m^2/K] +
+h_sw=1575;                  % [W/m^2/K] Ya no se usaría
 
 %% PÉRDIDAS DE LOS MOTORES
 
@@ -101,13 +111,17 @@ params.A_rad=A_rad;
 params.h_rad=h_rad;
 params.C_th_motor=C_th_motor;
 params.C_th_serp=C_th_serp;
-params.h_paste=h_paste;
+%params.h_paste=h_paste;
 params.h_sw=h_sw;
+params.R_motor = R_motor; %Nuevo
+params.R_paste = R_paste; %Nuevo
+params.R_serp = R_serp; %Nuevo
 params.T_amb=T_amb;
 params.P_FL_fun=P_FL_fun;
 params.P_FR_fun=P_FR_fun;
 params.P_RR_fun=P_RR_fun;
 params.P_RL_fun=P_RL_fun;
+
 
 odefun=@(t,x)refri_motores_serie_ode_v3(t,x,params);
 
@@ -194,43 +208,52 @@ Ts_FL=x(5);Ts_FR=x(6);Ts_RR=x(7);Ts_RL=x(8);
 Tw_FL=x(9);Tw_FR=x(10);Tw_RR=x(11);Tw_RL=x(12);
 T_rad=x(13);
 
-mdot=p.mdot;cp=p.cp;As=p.As_serp;
-m_w=p.m_w_serp;m_wrad=p.m_w_rad;
-A_rad=p.A_rad;h_rad=p.h_rad;
-C_m=p.C_th_motor;C_s=p.C_th_serp;
-h_p=p.h_paste;h_sw=p.h_sw;
+mdot=p.mdot;
+cp=p.cp;
+% As=p.As_serp;
+m_w=p.m_w_serp;
+m_wrad=p.m_w_rad;
+A_rad=p.A_rad;
+h_rad=p.h_rad;
+C_m=p.C_th_motor;
+C_s=p.C_th_serp;
+% h_p=p.h_paste;
+% h_sw=p.h_sw;
 T_amb=p.T_amb;
+R_motor=p.R_motor;
+%R_paste=p.R_paste;
+R_serp=p.R_serp;
 
 P_FL=p.P_FL_fun(t);
 P_FR=p.P_FR_fun(t);
 P_RR=p.P_RR_fun(t);
 P_RL=p.P_RL_fun(t);
 
-T_in_FL=T_rad;
-T_in_FR=Tw_FL;
-T_in_RR=Tw_FR;
-T_in_RL=Tw_RR;
-T_in_rad=Tw_RL;
+T_in_RL  = T_rad;
+T_in_RR  = Tw_RL;
+T_in_FR  = Tw_RR;
+T_in_FL  = Tw_FR;
+T_in_rad = Tw_FL;
 
-Qms_FL=h_p*As*(Tm_FL-Ts_FL);
-Qms_FR=h_p*As*(Tm_FR-Ts_FR);
-Qms_RR=h_p*As*(Tm_RR-Ts_RR);
-Qms_RL=h_p*As*(Tm_RL-Ts_RL);
+Qmp_FL=(Tm_FL-Ts_FL)/R_motor;
+Qmp_FR=(Tm_FR-Ts_FR)/R_motor;
+Qmp_RR=(Tm_RR-Ts_RR)/R_motor;
+Qmp_RL=(Tm_RL-Ts_RL)/R_motor;
 
-Qsw_FL=h_sw*As*(Ts_FL-Tw_FL);
-Qsw_FR=h_sw*As*(Ts_FR-Tw_FR);
-Qsw_RR=h_sw*As*(Ts_RR-Tw_RR);
-Qsw_RL=h_sw*As*(Ts_RL-Tw_RL);
+Qsw_FL=(Ts_FL-Tw_FL)/R_serp;
+Qsw_FR=(Ts_FR-Tw_FR)/R_serp;
+Qsw_RR=(Ts_RR-Tw_RR)/R_serp;
+Qsw_RL=(Ts_RL-Tw_RL)/R_serp;
 
-dTm_FL=(P_FL-Qms_FL)/C_m;
-dTm_FR=(P_FR-Qms_FR)/C_m;
-dTm_RR=(P_RR-Qms_RR)/C_m;
-dTm_RL=(P_RL-Qms_RL)/C_m;
+dTm_FL=(P_FL-Qmp_FL)/C_m;
+dTm_FR=(P_FR-Qmp_FR)/C_m;
+dTm_RR=(P_RR-Qmp_RR)/C_m;
+dTm_RL=(P_RL-Qmp_RL)/C_m;
 
-dTs_FL=(Qms_FL-Qsw_FL)/C_s;
-dTs_FR=(Qms_FR-Qsw_FR)/C_s;
-dTs_RR=(Qms_RR-Qsw_RR)/C_s;
-dTs_RL=(Qms_RL-Qsw_RL)/C_s;
+dTs_FL=(Qmp_FL-Qsw_FL)/C_s;
+dTs_FR=(Qmp_FR-Qsw_FR)/C_s;
+dTs_RR=(Qmp_RR-Qsw_RR)/C_s;
+dTs_RL=(Qmp_RL-Qsw_RL)/C_s;
 
 dTw_FL=(mdot*cp*(T_in_FL-Tw_FL)+Qsw_FL)/(m_w*cp);
 dTw_FR=(mdot*cp*(T_in_FR-Tw_FR)+Qsw_FR)/(m_w*cp);
