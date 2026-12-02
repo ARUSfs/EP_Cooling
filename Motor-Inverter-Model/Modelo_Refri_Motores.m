@@ -45,10 +45,10 @@ m_w_serp=0.151;
 
 %% RADIADOR
 
-A_rad=0.71561527033;
-h_rad=1383;
-V_rad=0.000176;
-m_w_rad=rho*V_rad;
+% A_rad=0.71561527033;
+% h_rad=1383;
+% V_rad=0.000176;
+% m_w_rad=rho*V_rad;
 
 %% MOTORES
 
@@ -79,10 +79,15 @@ h_sw=1575;                  % [W/m^2/K] Ya no se usaría
 
 %% PÉRDIDAS DE LOS MOTORES
 
-P_FL_fun=@(t)interp1(tiempo,loss_motor_FL,t,'linear','extrap');
-P_FR_fun=@(t)interp1(tiempo,loss_motor_FR,t,'linear','extrap');
-P_RR_fun=@(t)interp1(tiempo,loss_motor_RR,t,'linear','extrap');
-P_RL_fun=@(t)interp1(tiempo,loss_motor_RL,t,'linear','extrap');
+% P_FL_fun=@(t)interp1(tiempo,loss_motor_FL,t,'linear','extrap');
+% P_FR_fun=@(t)interp1(tiempo,loss_motor_FR,t,'linear','extrap');
+% P_RR_fun=@(t)interp1(tiempo,loss_motor_RR,t,'linear','extrap');
+% P_RL_fun=@(t)interp1(tiempo,loss_motor_RL,t,'linear','extrap');
+
+P_FL_fun = @(t) 500 * ones(size(t));
+P_FR_fun = @(t) 500 * ones(size(t));
+P_RR_fun = @(t) 500 * ones(size(t));
+P_RL_fun = @(t) 500 * ones(size(t));
 
 %% Curva de la bomba
 
@@ -105,9 +110,9 @@ params.mdot=mdot;
 params.cp=cp;
 params.As_serp=As_serp;
 params.m_w_serp=m_w_serp;
-params.m_w_rad=m_w_rad;
-params.A_rad=A_rad;
-params.h_rad=h_rad;
+% params.m_w_rad=m_w_rad;
+% params.A_rad=A_rad;
+% params.h_rad=h_rad;
 params.C_th_motor=C_th_motor;
 params.C_th_serp=C_th_serp;
 %params.h_paste=h_paste;
@@ -144,12 +149,12 @@ Tw_RL=x_sol(:,12);
 
 T_rad=x_sol(:,13);
 
-P_rad=h_rad*A_rad*(T_rad-T_amb);
+% P_rad=h_rad*A_rad*(T_rad-T_amb);
 %% ====== AIRE EN RADIADOR ======
-mdot_air = 0.0768;    % [kg/s]  (76.8 g/s)
-Cp_air   = 1005;      % [J/kgK]
-T_air_in = T_amb;     % [C] 
-T_air_out = T_air_in + P_rad./(mdot_air*Cp_air);   % [C]
+% mdot_air = 0.0768;    % [kg/s]  (76.8 g/s)
+% Cp_air   = 1005;      % [J/kgK]
+% T_air_in = T_amb;     % [C] 
+% T_air_out = T_air_in + P_rad./(mdot_air*Cp_air);   % [C]
 
 
 %% RESULTADOS
@@ -159,8 +164,8 @@ fprintf('Tiempo simulado: %.1f s\n',t_sol(end)-t_sol(1));
 fprintf('Temperaturas finales motores [°C]: FL=%.2f FR=%.2f RR=%.2f RL=%.2f\n',Tm_FL(end),Tm_FR(end),Tm_RR(end),Tm_RL(end));
 fprintf('Temperaturas finales serpentín metal [°C]: FL=%.2f FR=%.2f RR=%.2f RL=%.2f\n',Ts_FL(end),Ts_FR(end),Ts_RR(end),Ts_RL(end));
 fprintf('Temperaturas finales agua [°C]: FL=%.2f FR=%.2f RR=%.2f RL=%.2f Rad=%.2f\n',Tw_FL(end),Tw_FR(end),Tw_RR(end),Tw_RL(end),T_rad(end));
-fprintf('Potencia media radiador: %.1f W\n',mean(P_rad));
-fprintf('Potencia máxima radiador: %.1f W\n',max(P_rad));
+% fprintf('Potencia media radiador: %.1f W\n',mean(P_rad));
+% fprintf('Potencia máxima radiador: %.1f W\n',max(P_rad));
 fprintf('Presión bomba a Q=%.2f L/min: %.3f bar\n',Q_LPM,DeltaP_bomb_bar);
 fprintf('============================\n');
 
@@ -193,7 +198,7 @@ legend({'T_{m,FL}','T_{m,FR}','T_{m,RR}','T_{m,RL}',...
         'T_{rad}'},'Location','best');
 
 figure('Name','Potencia radiador','Color','w');
-plot(t_sol,P_rad/1000,'LineWidth',1.5);
+% plot(t_sol,P_rad/1000,'LineWidth',1.5);
 xlabel('t [s]');ylabel('P_{rad} [kW]');
 title('Potencia disipada en el radiador');
 grid on;
@@ -211,14 +216,14 @@ mdot=p.mdot;
 cp=p.cp;
 % As=p.As_serp;
 m_w=p.m_w_serp;
-m_wrad=p.m_w_rad;
-A_rad=p.A_rad;
-h_rad=p.h_rad;
+% m_wrad=p.m_w_rad;
+% A_rad=p.A_rad;
+% h_rad=p.h_rad;
 C_m=p.C_th_motor;
 C_s=p.C_th_serp;
 % h_p=p.h_paste;
 % h_sw=p.h_sw;
-T_amb=p.T_amb;
+% T_amb=p.T_amb;
 R_motor=p.R_motor;
 %R_paste=p.R_paste;
 R_serp=p.R_serp;
@@ -228,11 +233,11 @@ P_FR=p.P_FR_fun(t);
 P_RR=p.P_RR_fun(t);
 P_RL=p.P_RL_fun(t);
 
-T_in_RL  = T_rad;
+T_in_RL  = Tw_FL;
 T_in_RR  = Tw_RL;
 T_in_FR  = Tw_RR;
 T_in_FL  = Tw_FR;
-T_in_rad = Tw_FL;
+
 
 Qmp_FL=(Tm_FL-Ts_FL)/R_motor;
 Qmp_FR=(Tm_FR-Ts_FR)/R_motor;
@@ -259,7 +264,9 @@ dTw_FR=(mdot*cp*(T_in_FR-Tw_FR)+Qsw_FR)/(m_w*cp);
 dTw_RR=(mdot*cp*(T_in_RR-Tw_RR)+Qsw_RR)/(m_w*cp);
 dTw_RL=(mdot*cp*(T_in_RL-Tw_RL)+Qsw_RL)/(m_w*cp);
 
-dT_rad=(mdot*cp*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp);
+% dT_rad=(mdot*cp*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp);
+dT_rad = 0;
+
 
 dx=zeros(13,1);
 dx(1)=dTm_FL;dx(2)=dTm_FR;dx(3)=dTm_RR;dx(4)=dTm_RL;
