@@ -28,7 +28,7 @@ mdot=rho*Q_m3s;
 %% GEOMETRÍA DEL MOTOR
 
 D_ext_motor = 95.9 * 10^-3; %mm
-D_int_estator = 50 * 10^-3; %mm(Es una estimación)
+% D_int_estator = 50 * 10^-3; %mm(Es una estimación)
 L_motor = 110 * 10^-3; %mm
 
 %% GEOMETRÍA DEL SERPENTÍN
@@ -54,9 +54,8 @@ m_w_rad=rho*V_rad;
 
 m_motor=3.55;
 cp_motor=500;
-C_th_motor=m_motor*cp_motor;
-k_chapa_motor = 25; %W/(m·K)
-R_motor = (log(D_ext_motor/D_int_estator))/(2*pi*k_chapa_motor*L_motor);
+C_th_motor = 1820;
+R_motor = 0.0651;
 
 %% SERPENTÍN
 
