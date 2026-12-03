@@ -6,23 +6,29 @@ clear;clc;close all;
 %% Parámetros de entrada
 ruta = fullfile(pwd, 'Matrices de datos');
 addpath(ruta);
-load('Inv_modrefriART26.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
+load('Acce_FSG.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
+load('Acce_FSG.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR');
 load('Bomb_curve.mat','Q_bomb','H_bomb');
 
 [tiempo, idxu] = unique(tiempo, 'stable');
-loss_motor_FL = loss_motor_FL(idxu);
-loss_motor_FR = loss_motor_FR(idxu);
-loss_motor_RL = loss_motor_RL(idxu);
-loss_motor_RR = loss_motor_RR(idxu);
+loss_motor_FL = 1.4*loss_motor_FL(idxu);
+loss_motor_FR = 1.4*loss_motor_FR(idxu);
+loss_motor_RL = 1.4*loss_motor_RL(idxu);
+loss_motor_RR = 1.4*loss_motor_RR(idxu);
 
-Q_LPM=4.47;
+Temp_FL = Temp_m_FL(idxu);
+Temp_FR = Temp_m_FR(idxu);
+Temp_RL = Temp_m_RL(idxu);
+Temp_RR = Temp_m_RR(idxu);
+
+Q_LPM=0.01;  %4.47
 Q_m3s=Q_LPM*1e-3/60;
 
 %% Parámetros del agua
 
 rho=1000;
 cp=4180;
-T_amb=25;
+T_amb=34; %Acceleration FSG
 mdot=rho*Q_m3s;
 
 %% GEOMETRÍA DEL MOTOR
@@ -33,10 +39,10 @@ L_motor = 110 * 10^-3; %mm
 
 %% GEOMETRÍA DEL SERPENTÍN
 
-Di=48.95e-3;
-Do=58.95e-3;
-Dm=0.5*(Di+Do);
-L_serp=2.0;
+Di=48.95e-3;    %m
+Do=58.95e-3;    %m
+Dm=0.5*(Di+Do); %m
+L_serp=2.0;     %m
 Dh=Di;
 
 As_serp=0.085;
@@ -45,44 +51,61 @@ m_w_serp=0.151;
 
 %% RADIADOR
 
-A_rad=0.71561527033;
-h_rad=1383;
-V_rad=0.000176;
+% A_rad=0.71561527033;    %Son los datos nuevos
+% h_rad=1383;             %por ahora se deja parado
+% V_rad=0.000176;
+% m_w_rad=rho*V_rad;
+
+A_rad=0.03776;
+h_rad=1383;   
+V_rad=0.000287;
 m_w_rad=rho*V_rad;
 
 %% MOTORES
 
 m_motor=3.55;
 cp_motor=500;
-C_th_motor = 1820;
-R_motor = 0.0651;
+C_th_motor = 1820;  
+R_motor = 0.0651;  %0.0651
 
 %% SERPENTÍN
 
 m_serp_metal=0.633;          % [kg] 
 cp_serp_metal=900;          % [J/kg/K] 
 C_th_serp=m_serp_metal*cp_serp_metal;
-R_serp = (4.869 * 10^-4) * (Q_LPM/60)^(-0.5613); %[1/W]
+R_serp = (4.869 * 10^-4) * (mdot)^(-0.5613); %[1/W]
 
 %% PASTA TÉRMICA motor-serpentín
 
-k_paste=0.25;                  % [W/m/K]
+k_paste=2;                  % [W/m/K]
 e_paste=135e-6;             % [m]
-D_paste = D_ext_motor + e_paste;
+D_paste = D_ext_motor + 2*e_paste;
 R_paste = (log(D_paste/D_ext_motor))/(2*pi*k_paste*L_motor);
+C_th_paste = 10.1;
 
 fprintf('k/e=%.2f/%.0fum\n', k_paste, e_paste*1e6);
 
+%% SIN PASTA TÉRMICA
+
+k_paste_mala = 0.024;
+R_paste_mala = (log(D_paste/D_ext_motor))/(2*pi*k_paste_mala*L_motor);
+C_th_paste_mala = 5;
+
 %% CONVECCIÓN serpentín-agua 
 
-h_sw=1575;                  % [W/m^2/K] Ya no se usaría
+h_sw=1575;                % [W/m^2/K] Ya no se usaría
 
 %% PÉRDIDAS DE LOS MOTORES
 
-P_FL_fun=@(t)interp1(tiempo,loss_motor_FL,t,'linear','extrap');
-P_FR_fun=@(t)interp1(tiempo,loss_motor_FR,t,'linear','extrap');
-P_RR_fun=@(t)interp1(tiempo,loss_motor_RR,t,'linear','extrap');
-P_RL_fun=@(t)interp1(tiempo,loss_motor_RL,t,'linear','extrap');
+% P_FL_fun=@(t)interp1(tiempo,loss_motor_FL,t,'linear','extrap');
+% P_FR_fun=@(t)interp1(tiempo,loss_motor_FR,t,'linear','extrap');
+% P_RR_fun=@(t)interp1(tiempo,loss_motor_RR,t,'linear','extrap');
+% P_RL_fun=@(t)interp1(tiempo,loss_motor_RL,t,'linear','extrap');
+
+P_FL_fun = griddedInterpolant(tiempo, loss_motor_FL, 'linear', 'nearest');
+P_FR_fun = griddedInterpolant(tiempo, loss_motor_FR, 'linear', 'nearest');
+P_RR_fun = griddedInterpolant(tiempo, loss_motor_RR, 'linear', 'nearest');
+P_RL_fun = griddedInterpolant(tiempo, loss_motor_RL, 'linear', 'nearest');
 
 %% Curva de la bomba
 
@@ -98,7 +121,7 @@ T0=T_amb;
 
 % Estados:
 % [Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
-x0=T0*ones(13,1);
+x0=T0*ones(17,1);
 tspan=[tiempo(1) tiempo(end)];
 
 params.mdot=mdot;
@@ -110,16 +133,18 @@ params.A_rad=A_rad;
 params.h_rad=h_rad;
 params.C_th_motor=C_th_motor;
 params.C_th_serp=C_th_serp;
-%params.h_paste=h_paste;
+params.C_th_paste=C_th_paste;
+params.C_th_paste_mala=C_th_paste_mala;
 params.h_sw=h_sw;
 params.R_motor = R_motor; %Nuevo
 params.R_paste = R_paste; %Nuevo
+params.R_paste_mala = R_paste_mala;
 params.R_serp = R_serp; %Nuevo
-params.T_amb=T_amb;
-params.P_FL_fun=P_FL_fun;
-params.P_FR_fun=P_FR_fun;
-params.P_RR_fun=P_RR_fun;
-params.P_RL_fun=P_RL_fun;
+params.T_amb = T_amb;
+params.P_FL_fun = P_FL_fun;
+params.P_FR_fun = P_FR_fun;
+params.P_RR_fun = P_RR_fun;
+params.P_RL_fun = P_RL_fun;
 
 
 odefun=@(t,x)refri_motores_serie_ode_v3(t,x,params);
@@ -132,17 +157,23 @@ Tm_FR=x_sol(:,2);
 Tm_RR=x_sol(:,3);
 Tm_RL=x_sol(:,4);
 
-Ts_FL=x_sol(:,5);
-Ts_FR=x_sol(:,6);
-Ts_RR=x_sol(:,7);
-Ts_RL=x_sol(:,8);
+Ts_FL=x_sol(:,9);
+Ts_FR=x_sol(:,10);
+Ts_RR=x_sol(:,11);
+Ts_RL=x_sol(:,12);
 
-Tw_FL=x_sol(:,9);
-Tw_FR=x_sol(:,10);
-Tw_RR=x_sol(:,11);
-Tw_RL=x_sol(:,12);
+Tp_FL=x_sol(:,5);
+Tp_FR=x_sol(:,6);
+Tp_RR=x_sol(:,7);
+Tp_RL=x_sol(:,8);
 
-T_rad=x_sol(:,13);
+Tw_FL=x_sol(:,13);
+Tw_FR=x_sol(:,14);
+Tw_RR=x_sol(:,15);
+Tw_RL=x_sol(:,16);
+
+
+T_rad=x_sol(:,17);
 
 P_rad=h_rad*A_rad*(T_rad-T_amb);
 %% ====== AIRE EN RADIADOR ======
@@ -166,32 +197,51 @@ fprintf('============================\n');
 
 %% GRÁFICAS
 
-figure('Name','Temperaturas motores/serpentin/agua','Color','w');
-plot(t_sol,Tm_FL,'r','LineWidth',1.3);hold on;
-plot(t_sol,Tm_FR,'m','LineWidth',1.3);
-plot(t_sol,Tm_RR,'c','LineWidth',1.3);
-plot(t_sol,Tm_RL,'k','LineWidth',1.3);
+figure('Name','Temperaturas por motor','Color','w');
 
-plot(t_sol,Ts_FL,'--r','LineWidth',1.0);
-plot(t_sol,Ts_FR,'--m','LineWidth',1.0);
-plot(t_sol,Ts_RR,'--c','LineWidth',1.0);
-plot(t_sol,Ts_RL,'--k','LineWidth',1.0);
+% Colores fijos para las 4 gráficas
+c_Tm   = [0.85 0.10 0.10]; % Rojo (Tm simulado)
+c_Temp = [0.00 0.00 0.00]; % Negro (Temp_m experimental)
+c_Tp   = [0.93 0.69 0.13]; % Amarillo/Naranja (Tp pasta)
+c_Tw   = [0.00 0.45 0.74]; % Azul (Tw agua)
 
-plot(t_sol,Tw_FL,':r','LineWidth',1.2);
-plot(t_sol,Tw_FR,':m','LineWidth',1.2);
-plot(t_sol,Tw_RR,':c','LineWidth',1.2);
-plot(t_sol,Tw_RL,':k','LineWidth',1.2);
+% 1. FL - Arriba izquierda
+subplot(2,2,1); hold on; grid on;
+plot(t_sol, Tm_FL,   'Color', c_Tm,   'LineWidth', 1.5);
+plot(tiempo, Temp_FL,'Color', c_Temp, 'LineStyle', '--', 'LineWidth', 1.5);
+plot(t_sol, Tp_FL,   'Color', c_Tp,   'LineWidth', 1.2);
+plot(t_sol, Tw_FL,   'Color', c_Tw,   'LineWidth', 1.2);
+title('Motor FL'); xlabel('t [s]'); ylabel('Temperatura [°C]');
+legend({'T_m','Temp_m','T_p','T_w'}, 'Location', 'best');
 
-plot(t_sol,T_rad,'g','LineWidth',1.5);
+% 2. FR - Arriba derecha
+subplot(2,2,2); hold on; grid on;
+plot(t_sol, Tm_FR,   'Color', c_Tm,   'LineWidth', 1.5);
+plot(tiempo, Temp_FR,'Color', c_Temp, 'LineStyle', '--', 'LineWidth', 1.5);
+plot(t_sol, Tp_FR,   'Color', c_Tp,   'LineWidth', 1.2);
+plot(t_sol, Tw_FR,   'Color', c_Tw,   'LineWidth', 1.2);
+title('Motor FR'); xlabel('t [s]'); ylabel('Temperatura [°C]');
+legend({'T_m','Temp_m','T_p','T_w'}, 'Location', 'best');
 
-xlabel('t [s]');ylabel('Temperatura [°C]');
-title('Evolución de temperaturas en el circuito de motores ');
-grid on;
-legend({'T_{m,FL}','T_{m,FR}','T_{m,RR}','T_{m,RL}',...
-        'T_{s,FL}','T_{s,FR}','T_{s,RR}','T_{s,RL}',...
-        'T_{w,FL}','T_{w,FR}','T_{w,RR}','T_{w,RL}',...
-        'T_{rad}'},'Location','best');
+% 3. RL - Abajo izquierda
+subplot(2,2,3); hold on; grid on;
+plot(t_sol, Tm_RL,   'Color', c_Tm,   'LineWidth', 1.5);
+plot(tiempo, Temp_RL,'Color', c_Temp, 'LineStyle', '--', 'LineWidth', 1.5);
+plot(t_sol, Tp_RL,   'Color', c_Tp,   'LineWidth', 1.2);
+plot(t_sol, Tw_RL,   'Color', c_Tw,   'LineWidth', 1.2);
+title('Motor RL'); xlabel('t [s]'); ylabel('Temperatura [°C]');
+legend({'T_m','Temp_m','T_p','T_w'}, 'Location', 'best');
 
+% 4. RR - Abajo derecha
+subplot(2,2,4); hold on; grid on;
+plot(t_sol, Tm_RR,   'Color', c_Tm,   'LineWidth', 1.5);
+plot(tiempo, Temp_RR,'Color', c_Temp, 'LineStyle', '--', 'LineWidth', 1.5);
+plot(t_sol, Tp_RR,   'Color', c_Tp,   'LineWidth', 1.2);
+plot(t_sol, Tw_RR,   'Color', c_Tw,   'LineWidth', 1.2);
+title('Motor RR'); xlabel('t [s]'); ylabel('Temperatura [°C]');
+legend({'T_m','Temp_m','T_p','T_w'}, 'Location', 'best');
+
+sgtitle('Evolución de temperaturas por motor');
 figure('Name','Potencia radiador','Color','w');
 plot(t_sol,P_rad/1000,'LineWidth',1.5);
 xlabel('t [s]');ylabel('P_{rad} [kW]');
@@ -203,9 +253,10 @@ function dx=refri_motores_serie_ode_v3(t,x,p)
 % x=[Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
 
 Tm_FL=x(1);Tm_FR=x(2);Tm_RR=x(3);Tm_RL=x(4);
-Ts_FL=x(5);Ts_FR=x(6);Ts_RR=x(7);Ts_RL=x(8);
-Tw_FL=x(9);Tw_FR=x(10);Tw_RR=x(11);Tw_RL=x(12);
-T_rad=x(13);
+Tp_FL=x(5);Tp_FR=x(6);Tp_RR=x(7);Tp_RL=x(8);
+Ts_FL=x(9);Ts_FR=x(10);Ts_RR=x(11);Ts_RL=x(12);
+Tw_FL=x(13);Tw_FR=x(14);Tw_RR=x(15);Tw_RL=x(16);
+T_rad=x(17);
 
 mdot=p.mdot;
 cp=p.cp;
@@ -214,14 +265,18 @@ m_w=p.m_w_serp;
 m_wrad=p.m_w_rad;
 A_rad=p.A_rad;
 h_rad=p.h_rad;
-C_m=p.C_th_motor;
-C_s=p.C_th_serp;
+C_motor=p.C_th_motor;
+C_serp=p.C_th_serp;
+C_paste = p.C_th_paste;
+C_paste_mala = p.C_th_paste_mala;
 % h_p=p.h_paste;
 % h_sw=p.h_sw;
 T_amb=p.T_amb;
 R_motor=p.R_motor;
-%R_paste=p.R_paste;
 R_serp=p.R_serp;
+R_paste=p.R_paste;
+R_paste_mala=p.R_paste_mala;
+
 
 P_FL=p.P_FL_fun(t);
 P_FR=p.P_FR_fun(t);
@@ -229,43 +284,59 @@ P_RR=p.P_RR_fun(t);
 P_RL=p.P_RL_fun(t);
 
 T_in_RL  = T_rad;
-T_in_RR  = Tw_RL;
-T_in_FR  = Tw_RR;
-T_in_FL  = Tw_FR;
-T_in_rad = Tw_FL;
+T_in_RR  = 2*Tw_RL - T_in_RL;
+T_in_FR  = 2*Tw_RR - T_in_RR;
+T_in_FL  = 2*Tw_FR - T_in_FR;
+T_in_rad = 2*Tw_FL - T_in_FL;
 
-Qmp_FL=(Tm_FL-Ts_FL)/R_motor;
-Qmp_FR=(Tm_FR-Ts_FR)/R_motor;
-Qmp_RR=(Tm_RR-Ts_RR)/R_motor;
-Qmp_RL=(Tm_RL-Ts_RL)/R_motor;
+Qmp_FL=(Tm_FL-Tp_FL)/R_motor;
+Qmp_FR=(Tm_FR-Tp_FR)/R_motor;
+Qmp_RR=(Tm_RR-Tp_RR)/R_motor;
+Qmp_RL=(Tm_RL-Tp_RL)/R_motor;
+
+Qps_FL=(Tp_FL-Ts_FL)/R_paste;
+Qps_FR=(Tp_FR-Ts_FR)/R_paste;
+Qps_RR=(Tp_RR-Ts_RR)/R_paste;
+Qps_RL=(Tp_RL-Ts_RL)/R_paste_mala;
 
 Qsw_FL=(Ts_FL-Tw_FL)/R_serp;
 Qsw_FR=(Ts_FR-Tw_FR)/R_serp;
 Qsw_RR=(Ts_RR-Tw_RR)/R_serp;
 Qsw_RL=(Ts_RL-Tw_RL)/R_serp;
 
-dTm_FL=(P_FL-Qmp_FL)/C_m;
-dTm_FR=(P_FR-Qmp_FR)/C_m;
-dTm_RR=(P_RR-Qmp_RR)/C_m;
-dTm_RL=(P_RL-Qmp_RL)/C_m;
+dTm_FL=(P_FL-Qmp_FL)/C_motor;
+dTm_FR=(P_FR-Qmp_FR)/C_motor;
+dTm_RR=(P_RR-Qmp_RR)/C_motor;
+dTm_RL=(P_RL-Qmp_RL)/C_motor;
 
-dTs_FL=(Qmp_FL-Qsw_FL)/C_s;
-dTs_FR=(Qmp_FR-Qsw_FR)/C_s;
-dTs_RR=(Qmp_RR-Qsw_RR)/C_s;
-dTs_RL=(Qmp_RL-Qsw_RL)/C_s;
+dTp_FL=(Qmp_FL-Qps_FL)/C_paste;
+dTp_FR=(Qmp_FR-Qps_FR)/C_paste;
+dTp_RR=(Qmp_RR-Qps_RR)/C_paste;
+dTp_RL=(Qmp_RL-Qps_RL)/C_paste_mala;
 
-dTw_FL=(mdot*cp*(T_in_FL-Tw_FL)+Qsw_FL)/(m_w*cp);
-dTw_FR=(mdot*cp*(T_in_FR-Tw_FR)+Qsw_FR)/(m_w*cp);
-dTw_RR=(mdot*cp*(T_in_RR-Tw_RR)+Qsw_RR)/(m_w*cp);
-dTw_RL=(mdot*cp*(T_in_RL-Tw_RL)+Qsw_RL)/(m_w*cp);
+dTs_FL=(Qps_FL-Qsw_FL)/C_serp;
+dTs_FR=(Qps_FR-Qsw_FR)/C_serp;
+dTs_RR=(Qps_RR-Qsw_RR)/C_serp;
+dTs_RL=(Qps_RL-Qsw_RL)/C_serp;
+
+% dTw_FL=(mdot*cp*(T_in_FL-Tw_FL)+Qsw_FL)/(m_w*cp);
+% dTw_FR=(mdot*cp*(T_in_FR-Tw_FR)+Qsw_FR)/(m_w*cp);
+% dTw_RR=(mdot*cp*(T_in_RR-Tw_RR)+Qsw_RR)/(m_w*cp);
+% dTw_RL=(mdot*cp*(T_in_RL-Tw_RL)+Qsw_RL)/(m_w*cp);
+
+dTw_FL=(mdot*cp*(T_in_FL-T_in_rad)+Qsw_FL)/(m_w*cp);
+dTw_FR=(mdot*cp*(T_in_FR-T_in_FL)+Qsw_FR)/(m_w*cp);
+dTw_RR=(mdot*cp*(T_in_RR-T_in_FR)+Qsw_RR)/(m_w*cp);
+dTw_RL=(mdot*cp*(T_in_RL-T_in_RR)+Qsw_RL)/(m_w*cp);
 
 dT_rad=(mdot*cp*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp);
 
-dx=zeros(13,1);
+dx=zeros(17,1);
 dx(1)=dTm_FL;dx(2)=dTm_FR;dx(3)=dTm_RR;dx(4)=dTm_RL;
-dx(5)=dTs_FL;dx(6)=dTs_FR;dx(7)=dTs_RR;dx(8)=dTs_RL;
-dx(9)=dTw_FL;dx(10)=dTw_FR;dx(11)=dTw_RR;dx(12)=dTw_RL;
-dx(13)=dT_rad;
+dx(5)=dTp_FL;dx(6)=dTp_FR;dx(7)=dTp_RR;dx(8)=dTp_RL;
+dx(9)=dTs_FL;dx(10)=dTs_FR;dx(11)=dTs_RR;dx(12)=dTs_RL;
+dx(13)=dTw_FL;dx(14)=dTw_FR;dx(15)=dTw_RR;dx(16)=dTw_RL;
+dx(17)=dT_rad;
 end
 
 function stop=ode_progress(t,~,flag)
