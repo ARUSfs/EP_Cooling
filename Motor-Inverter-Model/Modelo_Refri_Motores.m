@@ -6,8 +6,8 @@ clear;clc;close all;
 %% Parámetros de entrada
 ruta = fullfile(pwd, 'Matrices de datos');
 addpath(ruta);
-load('Acce_FSG.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
-load('Acce_FSG.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR');
+load('AutoX.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
+load('AutoX.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR','Estado_Bomba','Estado_ventilador');
 load('Bomb_curve.mat','Q_bomb','H_bomb');
 
 [tiempo, idxu] = unique(tiempo, 'stable');
@@ -21,15 +21,25 @@ Temp_FR = Temp_m_FR(idxu);
 Temp_RL = Temp_m_RL(idxu);
 Temp_RR = Temp_m_RR(idxu);
 
-Q_LPM=0.01;  %4.47
+Estado_Bomba = Estado_Bomba(idxu);
+Estado_ventilador = Estado_ventilador(idxu);
+
+Q_nom_LPM=4.47;
+Q_LPM = Q_nom_LPM * Estado_Bomba;
 Q_m3s=Q_LPM*1e-3/60;
 
 %% Parámetros del agua
 
 rho=1000;
-cp=4180;
-T_amb=34; %Acceleration FSG
+cp_w=4180;
+T_amb=37; %Acceleration FSG
 mdot=rho*Q_m3s;
+
+%% Parámetros del aire
+
+mdot_air = 0.0768;    % [kg/s]
+cp_air   = 1005;      % [J/kgK]
+
 
 %% GEOMETRÍA DEL MOTOR
 
@@ -73,7 +83,9 @@ R_motor = 0.0651;  %0.0651
 m_serp_metal=0.633;          % [kg] 
 cp_serp_metal=900;          % [J/kg/K] 
 C_th_serp=m_serp_metal*cp_serp_metal;
-R_serp = (4.869 * 10^-4) * (mdot)^(-0.5613); %[1/W]
+
+% R_serp = (4.869 * 10^-4) * (mdot)^(-0.5613); %[1/W]  %Voy a meterla
+% dentro de la función para que me calcule según el tiempo
 
 %% PASTA TÉRMICA motor-serpentín
 
@@ -87,9 +99,9 @@ fprintf('k/e=%.2f/%.0fum\n', k_paste, e_paste*1e6);
 
 %% SIN PASTA TÉRMICA
 
-k_paste_mala = 0.024;
+k_paste_mala = 0.074;
 R_paste_mala = (log(D_paste/D_ext_motor))/(2*pi*k_paste_mala*L_motor);
-C_th_paste_mala = 5;
+C_th_paste_mala = 1;
 
 %% CONVECCIÓN serpentín-agua 
 
@@ -107,13 +119,18 @@ P_FR_fun = griddedInterpolant(tiempo, loss_motor_FR, 'linear', 'nearest');
 P_RR_fun = griddedInterpolant(tiempo, loss_motor_RR, 'linear', 'nearest');
 P_RL_fun = griddedInterpolant(tiempo, loss_motor_RL, 'linear', 'nearest');
 
+mdot_fun = griddedInterpolant(tiempo, mdot, 'linear', 'nearest');
+% mdot_air_fun = griddedInterpolant(tiempo, mdot_air, 'linear', 'nearest');
+mdot_air_fun = @(t) mdot_air * ones(size(t));
+
 %% Curva de la bomba
 
-H_atQ=interp1(Q_bomb,H_bomb,Q_LPM,'linear','extrap');
-DeltaP_bomb=rho*9.81*H_atQ;
-DeltaP_bomb_bar=DeltaP_bomb/1e5;
+H_atQ = interp1(Q_bomb, H_bomb, Q_LPM, 'linear', 'extrap') .* (Estado_Bomba > 0);
+DeltaP_bomb = rho * 9.81 * H_atQ;
+DeltaP_bomb_bar = DeltaP_bomb / 1e5;
 
-fprintf('Presión que debe aportar la bomba a Q=%.2f L/min: %.3f bar (H=%.2f m)\n',Q_LPM,DeltaP_bomb_bar,H_atQ);
+fprintf('Bomba -> Q medio: %.2f L/min | Presión máx: %.3f bar\n', ...
+    mean(Q_LPM), max(DeltaP_bomb_bar));
 
 %% SIMULACIÓN (ODE45)
 
@@ -124,8 +141,10 @@ T0=T_amb;
 x0=T0*ones(17,1);
 tspan=[tiempo(1) tiempo(end)];
 
-params.mdot=mdot;
-params.cp=cp;
+params.mdot=mdot_fun;
+params.cp_w=cp_w;
+params.mdot_air=mdot_air_fun;
+params.cp_air=cp_air;
 params.As_serp=As_serp;
 params.m_w_serp=m_w_serp;
 params.m_w_rad=m_w_rad;
@@ -139,7 +158,6 @@ params.h_sw=h_sw;
 params.R_motor = R_motor; %Nuevo
 params.R_paste = R_paste; %Nuevo
 params.R_paste_mala = R_paste_mala;
-params.R_serp = R_serp; %Nuevo
 params.T_amb = T_amb;
 params.P_FL_fun = P_FL_fun;
 params.P_FR_fun = P_FR_fun;
@@ -175,13 +193,55 @@ Tw_RL=x_sol(:,16);
 
 T_rad=x_sol(:,17);
 
-P_rad=h_rad*A_rad*(T_rad-T_amb);
-%% ====== AIRE EN RADIADOR ======
-mdot_air = 0.0768;    % [kg/s]  (76.8 g/s)
-Cp_air   = 1005;      % [J/kgK]
-T_air_in = T_amb;     % [C] 
-T_air_out = T_air_in + P_rad./(mdot_air*Cp_air);   % [C]
+%% POST-PROCESADO
 
+%Aire en radiador
+
+% mdot_air = 0.0768;    % [kg/s]  (76.8 g/s)
+% Cp_air   = 1005;      % [J/kgK]
+% T_air_in = T_amb;     % [C] 
+% T_air_out = T_air_in + P_rad./(mdot_air*Cp_air);   % [C]
+
+%Caudal y R_serp
+
+mdot_sol = mdot_fun(t_sol);
+mdot_sol(mdot_sol <= 1e-4) = 0;
+
+R_serp_sol = 0.042 * ones(size(t_sol));
+on = mdot_sol > 1e-4;
+R_serp_sol(on) = 4.869e-4 * (mdot_sol(on)).^(-0.5613);
+
+fprintf('Verificación -> NaN/Inf: %d | mdot: [%.4f, %.4f] kg/s | R_serp: [%.5f, %.4f] K/W\n', ...
+    any(~isfinite(x_sol(:))), min(mdot_sol), max(mdot_sol), min(R_serp_sol), max(R_serp_sol));
+
+figure('Name','Verificación bomba y R_serp','Color','w');
+
+subplot(3,1,1);
+plot(tiempo, Estado_Bomba, 'k--', 'LineWidth', 1.2); hold on;
+plot(t_sol, mdot_sol / (rho * Q_nom_LPM * 1e-3 / 60), 'b', 'LineWidth', 1.2);
+ylabel('Caudal norm.'); legend('Estado\_Bomba', 'mdot norm.'); grid on;
+
+subplot(3,1,2);
+plot(t_sol, R_serp_sol, 'r', 'LineWidth', 1.5);
+ylabel('R_{serp} [K/W]'); grid on;
+
+subplot(3,1,3);
+plot(t_sol, Tw_RL, t_sol, Tw_RR, t_sol, Tw_FR, t_sol, Tw_FL, t_sol, T_rad, 'k--');
+xlabel('t [s]'); ylabel('T agua [°C]');
+legend('T_{w,RL}','T_{w,RR}','T_{w,FR}','T_{w,FL}','T_{rad}'); grid on;
+
+% Temperatura de entrada al radiador y potencia disipada (e = 1)
+T_in_RL_sol  = T_rad;
+T_in_RR_sol  = 2*Tw_RL - T_in_RL_sol;
+T_in_FR_sol  = 2*Tw_RR - T_in_RR_sol;
+T_in_FL_sol  = 2*Tw_FR - T_in_FR_sol;
+T_in_rad_sol = 2*Tw_FL - T_in_FL_sol;
+
+C_w_sol   = mdot_sol * cp_w;
+C_air_sol = mdot_air_fun(t_sol) * cp_air;
+C_min_sol = min(C_w_sol, C_air_sol);
+
+P_rad = C_min_sol .* (T_in_rad_sol - T_amb);
 
 %% RESULTADOS
 
@@ -192,8 +252,8 @@ fprintf('Temperaturas finales serpentín metal [°C]: FL=%.2f FR=%.2f RR=%.2f RL
 fprintf('Temperaturas finales agua [°C]: FL=%.2f FR=%.2f RR=%.2f RL=%.2f Rad=%.2f\n',Tw_FL(end),Tw_FR(end),Tw_RR(end),Tw_RL(end),T_rad(end));
 fprintf('Potencia media radiador: %.1f W\n',mean(P_rad));
 fprintf('Potencia máxima radiador: %.1f W\n',max(P_rad));
-fprintf('Presión bomba a Q=%.2f L/min: %.3f bar\n',Q_LPM,DeltaP_bomb_bar);
-fprintf('============================\n');
+% fprintf('Presión bomba a Q=%.2f L/min: %.3f bar\n',Q_LPM,DeltaP_bomb_bar);
+% fprintf('============================\n');
 
 %% GRÁFICAS
 
@@ -258,13 +318,16 @@ Ts_FL=x(9);Ts_FR=x(10);Ts_RR=x(11);Ts_RL=x(12);
 Tw_FL=x(13);Tw_FR=x(14);Tw_RR=x(15);Tw_RL=x(16);
 T_rad=x(17);
 
-mdot=p.mdot;
-cp=p.cp;
-% As=p.As_serp;
+% Declaración variables externas
+
+mdot=p.mdot(t);
+cp_w=p.cp_w;
+mdot_air=p.mdot_air(t);
+cp_air=p.cp_air;
 m_w=p.m_w_serp;
 m_wrad=p.m_w_rad;
-A_rad=p.A_rad;
-h_rad=p.h_rad;
+% A_rad=p.A_rad;
+% h_rad=p.h_rad;
 C_motor=p.C_th_motor;
 C_serp=p.C_th_serp;
 C_paste = p.C_th_paste;
@@ -273,21 +336,45 @@ C_paste_mala = p.C_th_paste_mala;
 % h_sw=p.h_sw;
 T_amb=p.T_amb;
 R_motor=p.R_motor;
-R_serp=p.R_serp;
 R_paste=p.R_paste;
 R_paste_mala=p.R_paste_mala;
 
+% Cálculo R_serp en base al estado de la bomba
+
+if mdot > 1e-4
+    R_serp = (4.869e-4) * mdot^(-0.5613); % Bomba encendida
+else
+    mdot   = 0;
+    R_serp = 0.042;                       % Bomba apagada
+end
+
+% Declaración vector de pérdidas motor
 
 P_FL=p.P_FL_fun(t);
 P_FR=p.P_FR_fun(t);
 P_RR=p.P_RR_fun(t);
 P_RL=p.P_RL_fun(t);
 
+% Orden circuito
+
 T_in_RL  = T_rad;
 T_in_RR  = 2*Tw_RL - T_in_RL;
 T_in_FR  = 2*Tw_RR - T_in_RR;
 T_in_FL  = 2*Tw_FR - T_in_FR;
 T_in_rad = 2*Tw_FL - T_in_FL;
+
+% Calor que libera el radiador
+
+C_w = mdot .* cp_w;
+C_air = mdot_air .* cp_air;
+
+C_min = min(C_w,C_air);
+ef = 0.4;
+
+Qrad = ef*C_min*(T_in_rad - T_amb);
+
+
+% Calores intermedio del circuito
 
 Qmp_FL=(Tm_FL-Tp_FL)/R_motor;
 Qmp_FR=(Tm_FR-Tp_FR)/R_motor;
@@ -304,6 +391,8 @@ Qsw_FR=(Ts_FR-Tw_FR)/R_serp;
 Qsw_RR=(Ts_RR-Tw_RR)/R_serp;
 Qsw_RL=(Ts_RL-Tw_RL)/R_serp;
 
+% DT de las partes del circuito
+
 dTm_FL=(P_FL-Qmp_FL)/C_motor;
 dTm_FR=(P_FR-Qmp_FR)/C_motor;
 dTm_RR=(P_RR-Qmp_RR)/C_motor;
@@ -319,17 +408,15 @@ dTs_FR=(Qps_FR-Qsw_FR)/C_serp;
 dTs_RR=(Qps_RR-Qsw_RR)/C_serp;
 dTs_RL=(Qps_RL-Qsw_RL)/C_serp;
 
-% dTw_FL=(mdot*cp*(T_in_FL-Tw_FL)+Qsw_FL)/(m_w*cp);
-% dTw_FR=(mdot*cp*(T_in_FR-Tw_FR)+Qsw_FR)/(m_w*cp);
-% dTw_RR=(mdot*cp*(T_in_RR-Tw_RR)+Qsw_RR)/(m_w*cp);
-% dTw_RL=(mdot*cp*(T_in_RL-Tw_RL)+Qsw_RL)/(m_w*cp);
+dTw_FL=(mdot*cp_w*(T_in_FL-T_in_rad)+Qsw_FL)/(m_w*cp_w);
+dTw_FR=(mdot*cp_w*(T_in_FR-T_in_FL)+Qsw_FR)/(m_w*cp_w);
+dTw_RR=(mdot*cp_w*(T_in_RR-T_in_FR)+Qsw_RR)/(m_w*cp_w);
+dTw_RL=(mdot*cp_w*(T_in_RL-T_in_RR)+Qsw_RL)/(m_w*cp_w);
 
-dTw_FL=(mdot*cp*(T_in_FL-T_in_rad)+Qsw_FL)/(m_w*cp);
-dTw_FR=(mdot*cp*(T_in_FR-T_in_FL)+Qsw_FR)/(m_w*cp);
-dTw_RR=(mdot*cp*(T_in_RR-T_in_FR)+Qsw_RR)/(m_w*cp);
-dTw_RL=(mdot*cp*(T_in_RL-T_in_RR)+Qsw_RL)/(m_w*cp);
+% dT_rad=(mdot*cp_w*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp_w);
+dT_rad = (mdot * cp_w * (T_in_rad - T_in_RL) - Qrad) / (m_wrad * cp_w);
 
-dT_rad=(mdot*cp*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp);
+% Función resultados
 
 dx=zeros(17,1);
 dx(1)=dTm_FL;dx(2)=dTm_FR;dx(3)=dTm_RR;dx(4)=dTm_RL;
