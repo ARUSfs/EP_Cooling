@@ -308,6 +308,49 @@ xlabel('t [s]');ylabel('P_{rad} [kW]');
 title('Potencia disipada en el radiador');
 grid on;
 
+%% GRÁFICA ERROR ABSOLUTO (|Temp_medida - Tm_simulada|)
+
+% Interpolar Tm simulada (t_sol) a los instantes de medida (tiempo)
+Tm_FL_int = interp1(t_sol, Tm_FL, tiempo, 'linear');
+Tm_FR_int = interp1(t_sol, Tm_FR, tiempo, 'linear');
+Tm_RL_int = interp1(t_sol, Tm_RL, tiempo, 'linear');
+Tm_RR_int = interp1(t_sol, Tm_RR, tiempo, 'linear');
+
+err_FL = abs(Temp_FL - Tm_FL_int);
+err_FR = abs(Temp_FR - Tm_FR_int);
+err_RL = abs(Temp_RL - Tm_RL_int);
+err_RR = abs(Temp_RR - Tm_RR_int);
+
+figure('Name','Error absoluto de temperatura','Color','w');
+c_err = [0.49 0.18 0.56]; % Morado
+
+% 1. FL - Arriba izquierda
+subplot(2,2,1); hold on; grid on;
+plot(tiempo, err_FL, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor FL (Error medio: %.2f °C)', mean(err_FL, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+% 2. FR - Arriba derecha
+subplot(2,2,2); hold on; grid on;
+plot(tiempo, err_FR, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor FR (Error medio: %.2f °C)', mean(err_FR, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+% ylim([0 15]); % Descomenta si los dos fallos del sensor FR (-100 °C) aplastan la gráfica
+
+% 3. RL - Abajo izquierda
+subplot(2,2,3); hold on; grid on;
+plot(tiempo, err_RL, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor RL (Error medio: %.2f °C)', mean(err_RL, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+% 4. RR - Abajo derecha
+subplot(2,2,4); hold on; grid on;
+plot(tiempo, err_RR, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor RR (Error medio: %.2f °C)', mean(err_RR, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+sgtitle('Error absoluto entre temperatura medida y simulada');
+
 %% FUNCIONES AUXILIARES
 function dx=refri_motores_serie_ode_v3(t,x,p)
 % x=[Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
