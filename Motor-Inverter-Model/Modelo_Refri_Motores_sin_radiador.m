@@ -6,15 +6,15 @@ clear;clc;close all;
 %% Parámetros de entrada
 ruta = fullfile(pwd, 'Matrices de datos');
 addpath(ruta);
-load('AutoX.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
-load('AutoX.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR','Estado_Bomba','Estado_ventilador');
+load('Test_sin_bomba.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
+load('Test_sin_bomba.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR','Estado_Bomba','Estado_ventilador');
 load('Bomb_curve.mat','Q_bomb','H_bomb');
 
 [tiempo, idxu] = unique(tiempo, 'stable');
-loss_motor_FL = 1.4*loss_motor_FL(idxu);
-loss_motor_FR = 1.4*loss_motor_FR(idxu);
-loss_motor_RL = 1.4*loss_motor_RL(idxu);
-loss_motor_RR = 1.4*loss_motor_RR(idxu);
+loss_motor_FL = 1*loss_motor_FL(idxu);
+loss_motor_FR = 1*loss_motor_FR(idxu);
+loss_motor_RL = 1*loss_motor_RL(idxu);
+loss_motor_RR = 1*loss_motor_RR(idxu);
 
 Temp_FL = Temp_m_FL(idxu);
 Temp_FR = Temp_m_FR(idxu);
@@ -32,7 +32,7 @@ Q_m3s=Q_LPM*1e-3/60;
 
 rho=1000;
 cp_w=4180;
-T_amb=37; %Acceleration FSG%
+T_amb=23.7; %Acceleration FSG%
 mdot=rho*Q_m3s;
 
 %% Parámetros del aire
@@ -365,10 +365,10 @@ T_rad=x(17);
 
 mdot=p.mdot(t);
 cp_w=p.cp_w;
-mdot_air=p.mdot_air(t);
-cp_air=p.cp_air;
+% mdot_air=p.mdot_air(t);
+% cp_air=p.cp_air;
 m_w=p.m_w_serp;
-m_wrad=p.m_w_rad;
+% m_wrad=p.m_w_rad;
 % A_rad=p.A_rad;
 % h_rad=p.h_rad;
 C_motor=p.C_th_motor;
@@ -377,7 +377,7 @@ C_paste = p.C_th_paste;
 C_paste_mala = p.C_th_paste_mala;
 % h_p=p.h_paste;
 % h_sw=p.h_sw;
-T_amb=p.T_amb;
+% T_amb=p.T_amb;
 R_motor=p.R_motor;
 R_paste=p.R_paste;
 R_paste_mala=p.R_paste_mala;
@@ -400,21 +400,26 @@ P_RL=p.P_RL_fun(t);
 
 % Orden circuito
 
-T_in_RL  = T_rad;
-T_in_RR  = 2*Tw_RL - T_in_RL;
-T_in_FR  = 2*Tw_RR - T_in_RR;
-T_in_FL  = 2*Tw_FR - T_in_FR;
-T_in_rad = 2*Tw_FL - T_in_FL;
+% T_in_RL  = T_rad;
+
+
+% T_in_RL = Tw_FL;
+% T_in_RR  = 2*Tw_RL - T_in_RL;
+% T_in_FR  = 2*Tw_RR - T_in_RR;
+% T_in_FL  = 2*Tw_FR - T_in_FR;
+
+
+% T_in_rad = 2*Tw_FL - T_in_FL;
 
 % Calor que libera el radiador
 
-C_w = mdot .* cp_w;
-C_air = mdot_air .* cp_air;
-
-C_min = min(C_w,C_air);
-ef = 0.4;
-
-Qrad = ef*C_min*(T_in_rad - T_amb);
+% C_w = mdot .* cp_w;
+% C_air = mdot_air .* cp_air;
+% 
+% C_min = min(C_w,C_air);
+% ef = 0.4;
+% 
+% Qrad = ef*C_min*(T_in_rad - T_amb);
 
 
 % Calores intermedio del circuito
@@ -451,13 +456,13 @@ dTs_FR=(Qps_FR-Qsw_FR)/C_serp;
 dTs_RR=(Qps_RR-Qsw_RR)/C_serp;
 dTs_RL=(Qps_RL-Qsw_RL)/C_serp;
 
-dTw_FL=(mdot*cp_w*(T_in_FL-T_in_rad)+Qsw_FL)/(m_w*cp_w);
-dTw_FR=(mdot*cp_w*(T_in_FR-T_in_FL)+Qsw_FR)/(m_w*cp_w);
-dTw_RR=(mdot*cp_w*(T_in_RR-T_in_FR)+Qsw_RR)/(m_w*cp_w);
-dTw_RL=(mdot*cp_w*(T_in_RL-T_in_RR)+Qsw_RL)/(m_w*cp_w);
+dTw_RL = (mdot*cp_w*(Tw_FL - Tw_RL) + Qsw_RL) / (m_w*cp_w);
+dTw_RR = (mdot*cp_w*(Tw_RL - Tw_RR) + Qsw_RR) / (m_w*cp_w);
+dTw_FR = (mdot*cp_w*(Tw_RR - Tw_FR) + Qsw_FR) / (m_w*cp_w);
+dTw_FL = (mdot*cp_w*(Tw_FR - Tw_FL) + Qsw_FL) / (m_w*cp_w);
 
-% dT_rad=(mdot*cp_w*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp_w);
-dT_rad = (mdot * cp_w * (T_in_rad - T_in_RL) - Qrad) / (m_wrad * cp_w);
+% dT_rad = (mdot * cp_w * (T_in_rad - T_in_RL) - Qrad) / (m_wrad * cp_w);
+dT_rad = 0;
 
 % Función resultados
 
