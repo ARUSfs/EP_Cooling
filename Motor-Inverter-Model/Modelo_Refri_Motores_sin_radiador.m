@@ -11,10 +11,10 @@ load('Test_sin_bomba.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR','Estad
 load('Bomb_curve.mat','Q_bomb','H_bomb');
 
 [tiempo, idxu] = unique(tiempo, 'stable');
-loss_motor_FL = 1*loss_motor_FL(idxu);
-loss_motor_FR = 1*loss_motor_FR(idxu);
-loss_motor_RL = 1*loss_motor_RL(idxu);
-loss_motor_RR = 1*loss_motor_RR(idxu);
+loss_motor_FL = 1.35*loss_motor_FL(idxu);
+loss_motor_FR = 1.35*loss_motor_FR(idxu);
+loss_motor_RL = 1.35*loss_motor_RL(idxu);
+loss_motor_RR = 1.35*loss_motor_RR(idxu);
 
 Temp_FL = Temp_m_FL(idxu);
 Temp_FR = Temp_m_FR(idxu);
@@ -137,9 +137,10 @@ fprintf('Bomba -> Q medio: %.2f L/min | Presión máx: %.3f bar\n', ...
 T0=T_amb;
 
 % Estados:
-% [Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
-x0=T0*ones(17,1);
-tspan=[tiempo(1) tiempo(end)];
+% [Tm_FL Tm_FR Tm_RR Tm_RL  Tp_FL Tp_FR Tp_RR Tp_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
+x0 = T_amb * ones(17,1);
+x0(1:4) = [25; 26; 23.7; 25.4];   % [FL; FR; RR; RL] en °C
+tspan = [tiempo(1) tiempo(end)];
 
 params.mdot=mdot_fun;
 params.cp_w=cp_w;
