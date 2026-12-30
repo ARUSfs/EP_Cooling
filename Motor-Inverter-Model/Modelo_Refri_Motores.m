@@ -32,7 +32,7 @@ Q_m3s=Q_LPM*1e-3/60;
 
 rho=1000;
 cp_w=4180;
-T_amb=37; %Acceleration FSG
+T_amb=33; %Acceleration FSG
 mdot=rho*Q_m3s;
 
 %% Parámetros del aire
@@ -137,9 +137,10 @@ fprintf('Bomba -> Q medio: %.2f L/min | Presión máx: %.3f bar\n', ...
 T0=T_amb;
 
 % Estados:
-% [Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
-x0=T0*ones(17,1);
-tspan=[tiempo(1) tiempo(end)];
+% [Tm_FL Tm_FR Tm_RR Tm_RL  Tp_FL Tp_FR Tp_RR Tp_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
+x0 = T_amb * ones(17,1);
+x0(1:4) = [37; 33.4; 34.4; 38.6];   % [FL; FR; RR; RL] en °C
+tspan = [tiempo(1) tiempo(end)];
 
 params.mdot=mdot_fun;
 params.cp_w=cp_w;
@@ -308,6 +309,49 @@ xlabel('t [s]');ylabel('P_{rad} [kW]');
 title('Potencia disipada en el radiador');
 grid on;
 
+%% GRÁFICA ERROR ABSOLUTO (|Temp_medida - Tm_simulada|)
+
+% Interpolar Tm simulada (t_sol) a los instantes de medida (tiempo)
+Tm_FL_int = interp1(t_sol, Tm_FL, tiempo, 'linear');
+Tm_FR_int = interp1(t_sol, Tm_FR, tiempo, 'linear');
+Tm_RL_int = interp1(t_sol, Tm_RL, tiempo, 'linear');
+Tm_RR_int = interp1(t_sol, Tm_RR, tiempo, 'linear');
+
+err_FL = abs(Temp_FL - Tm_FL_int);
+err_FR = abs(Temp_FR - Tm_FR_int);
+err_RL = abs(Temp_RL - Tm_RL_int);
+err_RR = abs(Temp_RR - Tm_RR_int);
+
+figure('Name','Error absoluto de temperatura','Color','w');
+c_err = [0.49 0.18 0.56]; % Morado
+
+% 1. FL - Arriba izquierda
+subplot(2,2,1); hold on; grid on;
+plot(tiempo, err_FL, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor FL (Error medio: %.2f °C)', mean(err_FL, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+% 2. FR - Arriba derecha
+subplot(2,2,2); hold on; grid on;
+plot(tiempo, err_FR, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor FR (Error medio: %.2f °C)', mean(err_FR, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+% ylim([0 15]); % Descomenta si los dos fallos del sensor FR (-100 °C) aplastan la gráfica
+
+% 3. RL - Abajo izquierda
+subplot(2,2,3); hold on; grid on;
+plot(tiempo, err_RL, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor RL (Error medio: %.2f °C)', mean(err_RL, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+% 4. RR - Abajo derecha
+subplot(2,2,4); hold on; grid on;
+plot(tiempo, err_RR, 'Color', c_err, 'LineWidth', 1.5);
+title(sprintf('Motor RR (Error medio: %.2f °C)', mean(err_RR, 'omitnan')));
+xlabel('t [s]'); ylabel('|Temp_m - T_m| [°C]');
+
+sgtitle('Error absoluto entre temperatura medida y simulada');
+
 %% FUNCIONES AUXILIARES
 function dx=refri_motores_serie_ode_v3(t,x,p)
 % x=[Tm_FL Tm_FR Tm_RR Tm_RL  Ts_FL Ts_FR Ts_RR Ts_RL  Tw_FL Tw_FR Tw_RR Tw_RL  T_rad]'
@@ -358,21 +402,24 @@ P_RL=p.P_RL_fun(t);
 % Orden circuito
 
 T_in_RL  = T_rad;
-T_in_RR  = 2*Tw_RL - T_in_RL;
-T_in_FR  = 2*Tw_RR - T_in_RR;
-T_in_FL  = 2*Tw_FR - T_in_FR;
-T_in_rad = 2*Tw_FL - T_in_FL;
+T_in_RR  = Tw_RL;
+T_in_FR  = Tw_RR;
+T_in_FL  = Tw_FR;
+T_in_rad = Tw_FL;
 
 % Calor que libera el radiador
-
-C_w = mdot .* cp_w;
-C_air = mdot_air .* cp_air;
-
-C_min = min(C_w,C_air);
-ef = 0.4;
-
-Qrad = ef*C_min*(T_in_rad - T_amb);
-
+if mdot > 1e-4
+    % Bomba encendida: intercambio por efectividad
+    C_w   = mdot * cp_w;
+    C_air = mdot_air * cp_air;
+    C_min = min(C_w, C_air);
+    ef    = 0.4;
+    Qrad  = ef * C_min * (T_in_rad - T_amb);
+else
+    % Bomba apagada: enfriamiento pasivo opcional del agua parada en el radiador
+    UA_rad_off = 0;   % [W/K] 0 = desactivado | típico convección natural: ~4-11 W/K
+    Qrad       = UA_rad_off * (T_rad - T_amb);
+end
 
 % Calores intermedio del circuito
 
@@ -408,13 +455,12 @@ dTs_FR=(Qps_FR-Qsw_FR)/C_serp;
 dTs_RR=(Qps_RR-Qsw_RR)/C_serp;
 dTs_RL=(Qps_RL-Qsw_RL)/C_serp;
 
-dTw_FL=(mdot*cp_w*(T_in_FL-T_in_rad)+Qsw_FL)/(m_w*cp_w);
-dTw_FR=(mdot*cp_w*(T_in_FR-T_in_FL)+Qsw_FR)/(m_w*cp_w);
-dTw_RR=(mdot*cp_w*(T_in_RR-T_in_FR)+Qsw_RR)/(m_w*cp_w);
-dTw_RL=(mdot*cp_w*(T_in_RL-T_in_RR)+Qsw_RL)/(m_w*cp_w);
+dTw_RL = (mdot * cp_w * (T_in_RL - Tw_RL) + Qsw_RL) / (m_w * cp_w);
+dTw_RR = (mdot * cp_w * (T_in_RR - Tw_RR) + Qsw_RR) / (m_w * cp_w);
+dTw_FR = (mdot * cp_w * (T_in_FR - Tw_FR) + Qsw_FR) / (m_w * cp_w);
+dTw_FL = (mdot * cp_w * (T_in_FL - Tw_FL) + Qsw_FL) / (m_w * cp_w);
 
-% dT_rad=(mdot*cp_w*(T_in_rad-T_rad)-h_rad*A_rad*(T_rad-T_amb))/(m_wrad*cp_w);
-dT_rad = (mdot * cp_w * (T_in_rad - T_in_RL) - Qrad) / (m_wrad * cp_w);
+dT_rad = (mdot * cp_w * (T_in_rad - T_rad) - Qrad) / (m_wrad * cp_w);
 
 % Función resultados
 
