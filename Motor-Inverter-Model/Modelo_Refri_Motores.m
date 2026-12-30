@@ -9,8 +9,9 @@ addpath(ruta);
 load('AutoX.mat','tiempo','loss_motor_FL','loss_motor_FR','loss_motor_RR','loss_motor_RL');
 load('AutoX.mat','Temp_m_FL','Temp_m_FR','Temp_m_RL','Temp_m_RR','Estado_Bomba','Estado_ventilador');
 load('Bomb_curve.mat','Q_bomb','H_bomb');
-
 [tiempo, idxu] = unique(tiempo, 'stable');
+tiempo = double(tiempo);                          
+
 loss_motor_FL = 1.4*loss_motor_FL(idxu);
 loss_motor_FR = 1.4*loss_motor_FR(idxu);
 loss_motor_RL = 1.4*loss_motor_RL(idxu);
@@ -21,8 +22,8 @@ Temp_FR = Temp_m_FR(idxu);
 Temp_RL = Temp_m_RL(idxu);
 Temp_RR = Temp_m_RR(idxu);
 
-Estado_Bomba = Estado_Bomba(idxu);
-Estado_ventilador = Estado_ventilador(idxu);
+Estado_Bomba      = double(Estado_Bomba(idxu));      
+Estado_ventilador = double(Estado_ventilador(idxu)); 
 
 Q_nom_LPM=4.47;
 Q_LPM = Q_nom_LPM * Estado_Bomba;
@@ -37,8 +38,9 @@ mdot=rho*Q_m3s;
 
 %% Parámetros del aire
 
-mdot_air = 0.0768;    % [kg/s]
-cp_air   = 1005;      % [J/kgK]
+mdot_air_nom = 0.0768;                      % [kg/s]
+mdot_air     = mdot_air_nom * Estado_Bomba; % [kg/s] (0 cuando Estado_Bomba = 0)
+cp_air       = 1005;                        % [J/kgK]
 
 
 %% GEOMETRÍA DEL MOTOR
@@ -120,8 +122,8 @@ P_RR_fun = griddedInterpolant(tiempo, loss_motor_RR, 'linear', 'nearest');
 P_RL_fun = griddedInterpolant(tiempo, loss_motor_RL, 'linear', 'nearest');
 
 mdot_fun = griddedInterpolant(tiempo, mdot, 'linear', 'nearest');
-% mdot_air_fun = griddedInterpolant(tiempo, mdot_air, 'linear', 'nearest');
-mdot_air_fun = @(t) mdot_air * ones(size(t));
+mdot_air_fun = griddedInterpolant(tiempo, mdot_air, 'linear', 'nearest');
+% mdot_air_fun = @(t) mdot_air * ones(size(t));
 
 %% Curva de la bomba
 
@@ -131,6 +133,44 @@ DeltaP_bomb_bar = DeltaP_bomb / 1e5;
 
 fprintf('Bomba -> Q medio: %.2f L/min | Presión máx: %.3f bar\n', ...
     mean(Q_LPM), max(DeltaP_bomb_bar));
+
+%% CURVAS DEL RADIADOR PRECALCULADAS EN FUNCIÓN DE (t, dT)
+data_rad = readmatrix('AKG_Line_F_E2_U_Flow-v3.csv', 'NumHeaderLines', 1);Q_rad_tab = data_rad(:,1) * 1000;   % [W]
+Q_w_tab   = data_rad(:,2);          % [L/min]
+ma_tab    = data_rad(:,3);          % [kg/s]
+dT_tab    = data_rad(:,4);          % [K]
+
+a_vec  = unique(ma_tab,  'sorted'); % 11 valores [0.03131 .. 0.18786]
+w_vec  = unique(Q_w_tab, 'sorted'); % 4 valores  [5 .. 20]
+dT_csv = unique(dT_tab,  'sorted'); % 5 valores  [20 .. 40]
+
+% Añadir obligatoriamente el ancla dT = 0 K -> Q = 0 W
+dT_vec = [0; dT_csv];               % [0; 20; 25; 30; 35; 40] K
+Q_3D   = zeros(numel(a_vec), numel(w_vec), numel(dT_vec));
+
+for k = 1:numel(dT_csv)
+    for i = 1:numel(a_vec)
+        for j = 1:numel(w_vec)
+            idx = (ma_tab == a_vec(i)) & (Q_w_tab == w_vec(j)) & (dT_tab == dT_csv(k));
+            Q_3D(i, j, k+1) = Q_rad_tab(idx);
+        end
+    end
+end
+
+% Precalcular la curva Q(dT) para cada instante de 'tiempo'
+mdot_air_t = mdot_air_fun(tiempo);            % vector [kg/s]
+Q_tab_t    = zeros(numel(tiempo), numel(dT_vec));
+on_t       = (Estado_Bomba > 0) & (Q_LPM > 0);
+
+for k = 2:numel(dT_vec)   % k=1 se queda en 0 W (dT = 0 K)
+    F_k = griddedInterpolant({a_vec, w_vec}, Q_3D(:,:,k), 'linear', 'nearest');
+    Q_tab_t(on_t, k) = F_k(mdot_air_t(on_t), Q_LPM(on_t));
+end
+
+% Interpolador único que recibe el ODE (t, dT) -> Q [W]
+% ('linear' en extrap. prolonga suave para dT > 40 K y dT < 0 K)
+Q_rad_t_fun = griddedInterpolant({tiempo, dT_vec}, Q_tab_t, 'linear', 'linear');
+
 
 %% SIMULACIÓN (ODE45)
 
@@ -163,6 +203,7 @@ params.P_FL_fun = P_FL_fun;
 params.P_FR_fun = P_FR_fun;
 params.P_RR_fun = P_RR_fun;
 params.P_RL_fun = P_RL_fun;
+params.Q_rad_t_fun = Q_rad_t_fun;
 
 
 odefun=@(t,x)refri_motores_serie_ode_v3(t,x,params);
@@ -230,18 +271,18 @@ plot(t_sol, Tw_RL, t_sol, Tw_RR, t_sol, Tw_FR, t_sol, Tw_FL, t_sol, T_rad, 'k--'
 xlabel('t [s]'); ylabel('T agua [°C]');
 legend('T_{w,RL}','T_{w,RR}','T_{w,FR}','T_{w,FL}','T_{rad}'); grid on;
 
-% Temperatura de entrada al radiador y potencia disipada (e = 1)
-T_in_RL_sol  = T_rad;
-T_in_RR_sol  = 2*Tw_RL - T_in_RL_sol;
-T_in_FR_sol  = 2*Tw_RR - T_in_RR_sol;
-T_in_FL_sol  = 2*Tw_FR - T_in_FR_sol;
-T_in_rad_sol = 2*Tw_FL - T_in_FL_sol;
+% Potencia disipada en el radiador (usando la tabla precalculada en params)
+mdot_air_sol = mdot_air_fun(t_sol);
+dT_sol       = Tw_FL - T_amb;
 
-C_w_sol   = mdot_sol * cp_w;
-C_air_sol = mdot_air_fun(t_sol) * cp_air;
-C_min_sol = min(C_w_sol, C_air_sol);
+P_rad  = zeros(size(t_sol));
+on_rad = (mdot_sol > 1e-4) & (mdot_air_sol > 1e-5);
 
-P_rad = C_min_sol .* (T_in_rad_sol - T_amb);
+P_rad(on_rad) = params.Q_rad_t_fun(t_sol(on_rad), dT_sol(on_rad));
+
+% Opcional: tope físico de seguridad (déjalo solo si también lo dejaste en la EDO)
+C_min_sol     = min(mdot_sol(on_rad) * cp_w, mdot_air_sol(on_rad) * cp_air);
+P_rad(on_rad) = sign(dT_sol(on_rad)) .* min(abs(P_rad(on_rad)), C_min_sol .* abs(dT_sol(on_rad)));
 
 %% RESULTADOS
 
@@ -363,16 +404,17 @@ T_in_FR  = 2*Tw_RR - T_in_RR;
 T_in_FL  = 2*Tw_FR - T_in_FR;
 T_in_rad = 2*Tw_FL - T_in_FL;
 
-% Calor que libera el radiador
+% Calor que libera el radiador (desde tabla precalculada)
+if mdot > 1e-4 && mdot_air > 1e-5
+    DeltaT_rad = T_in_rad - T_amb;
+    Qrad       = p.Q_rad_t_fun(t, DeltaT_rad);
 
-C_w = mdot .* cp_w;
-C_air = mdot_air .* cp_air;
-
-C_min = min(C_w,C_air);
-ef = 0.4;
-
-Qrad = ef*C_min*(T_in_rad - T_amb);
-
+    % Tope físico de seguridad por si mdot_air baja de 0.03131 kg/s
+    C_min = min(mdot * cp_w, mdot_air * cp_air);
+    Qrad  = sign(DeltaT_rad) * min(abs(Qrad), C_min * abs(DeltaT_rad));
+else
+    Qrad = 0;   % o UA_rad_off * (T_rad - T_amb) si activas enfriamiento pasivo
+end
 
 % Calores intermedio del circuito
 
